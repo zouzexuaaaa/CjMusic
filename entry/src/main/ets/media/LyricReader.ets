@@ -40,6 +40,6 @@ export class LyricReader {
         }
       }
     }
-    return song.hasLyric ? Lyrics.parse(TagReader.readMeta(song.uri, song.suffix).lyricText) : [];
+    return song.hasLyric ? Lyrics.parse((await TagReader.readMeta(song.uri, song.suffix)).lyricText) : [];
   }
 }

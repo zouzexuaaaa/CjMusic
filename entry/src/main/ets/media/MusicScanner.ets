@@ -198,7 +198,7 @@ export class MusicScanner {
           result.unchanged += 1;
         } else {
           const suffix = MusicScanner.suffixOf(fileUri);
-          const meta = TagReader.readMeta(fileUri, suffix);
+          const meta = await TagReader.readMeta(fileUri, suffix);
           const song = new Song();
           song.uri = fileUri;
           song.folderUri = folderUri;

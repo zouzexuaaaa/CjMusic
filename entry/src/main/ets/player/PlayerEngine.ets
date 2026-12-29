@@ -45,7 +45,11 @@ export class PlayerEngine {
       player.url = uri;
       return;
     }
-    const file = fs.openSync(uri, fs.OpenMode.READ_ONLY);
+    const file: fs.File = await fs.open(uri, fs.OpenMode.READ_ONLY);
+    if (generation !== this.generation) {
+      await this.closeFd(file.fd);
+      return;
+    }
     this.fd = file.fd;
     player.url = `fd://${file.fd}`;
   }
@@ -158,20 +162,25 @@ export class PlayerEngine {
     const oldFd = this.fd;
     this.fd = -1;
     this.avPlayer = null;
-    if (old !== null) {
-      try {
+    try {
+      if (old !== null) {
         await old.release();
-      } catch (error) {
-        const err = error as BusinessError;
-        AppLog.warn(`player release failed, code ${err.code}`);
+      }
+    } catch (error) {
+      const err = error as BusinessError;
+      AppLog.warn(`player release failed, code ${err.code}`);
+    } finally {
+      if (oldFd >= 0) {
+        await this.closeFd(oldFd);
       }
     }
-    if (oldFd >= 0) {
-      try {
-        fs.closeSync(oldFd);
-      } catch (error) {
-        AppLog.warn('close fd failed');
-      }
+  }
+
+  private async closeFd(fd: number): Promise<void> {
+    try {
+      await fs.close(fd);
+    } catch (error) {
+      AppLog.warn('close fd failed');
     }
   }
 

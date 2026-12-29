@@ -23,26 +23,25 @@ export class AudioMeta {
  * 仅读取元数据，不做任何网络操作。
  */
 export class TagReader {
-  static readMeta(uri: string, suffix: string): AudioMeta {
+  static async readMeta(uri: string, suffix: string): Promise<AudioMeta> {
     const meta = new AudioMeta();
     let file: fs.File | undefined = undefined;
     try {
-      const stat = fs.statSync(uri);
-      const size = stat.size;
+      const size = (await fs.stat(uri)).size;
       if (size <= 0) {
         return meta;
       }
-      file = fs.openSync(uri, fs.OpenMode.READ_ONLY);
+      file = await fs.open(uri, fs.OpenMode.READ_ONLY);
       if (suffix === 'mp3') {
-        TagReader.readMp3(file, size, meta);
+        await TagReader.readMp3(file, size, meta);
       } else if (suffix === 'flac') {
-        TagReader.readFlac(file, size, meta);
+        await TagReader.readFlac(file, size, meta);
       } else if (suffix === 'wav') {
-        TagReader.readWav(file, size, meta);
+        await TagReader.readWav(file, size, meta);
       } else if (suffix === 'ogg' || suffix === 'oga' || suffix === 'opus') {
-        TagReader.readOgg(file, size, meta);
+        await TagReader.readOgg(file, size, meta);
       } else if (suffix === 'm4a' || suffix === 'mp4') {
-        TagReader.readMp4(file, size, meta);
+        await TagReader.readMp4(file, size, meta);
       }
     } catch (error) {
       const err = error as BusinessError;
@@ -50,7 +49,7 @@ export class TagReader {
     } finally {
       if (file !== undefined) {
         try {
-          fs.closeSync(file);
+          await fs.close(file);
         } catch (error) {
           AppLog.warn('close file failed');
         }
@@ -59,14 +58,14 @@ export class TagReader {
     return meta;
   }
 
-  private static readAt(file: fs.File, offset: number, length: number, fileSize: number): Uint8Array {
+  private static async readAt(file: fs.File, offset: number, length: number, fileSize: number): Promise<Uint8Array> {
     const safeOffset = Math.max(0, Math.min(offset, fileSize));
     const len = Math.max(0, Math.min(length, fileSize - safeOffset));
     if (len === 0) {
       return new Uint8Array(0);
     }
     const buffer = new ArrayBuffer(len);
-    fs.readSync(file.fd, buffer, { offset: safeOffset });
+    await fs.read(file.fd, buffer, { offset: safeOffset });
     return new Uint8Array(buffer);
   }
 
@@ -322,15 +321,15 @@ export class TagReader {
 
   // ---------- MP3 ----------
 
-  private static readMp3(file: fs.File, fileSize: number, meta: AudioMeta): void {
-    const header = TagReader.readAt(file, 0, 10, fileSize);
+  private static async readMp3(file: fs.File, fileSize: number, meta: AudioMeta): Promise<void> {
+    const header = await TagReader.readAt(file, 0, 10, fileSize);
     let id3Total = 0;
     if (header.length >= 10 && header[0] === 0x49 && header[1] === 0x44 && header[2] === 0x33) {
       const tagSize = ((header[6] & 0x7F) << 21) | ((header[7] & 0x7F) << 14) | ((header[8] & 0x7F) << 7) | (header[9] & 0x7F);
-      const tagData = TagReader.readAt(file, 0, 10 + tagSize, fileSize);
+      const tagData = await TagReader.readAt(file, 0, 10 + tagSize, fileSize);
       id3Total = TagReader.parseId3v2(tagData, meta);
     }
-    const frameData = TagReader.readAt(file, id3Total, 16384, fileSize);
+    const frameData = await TagReader.readAt(file, id3Total, 16384, fileSize);
     meta.durationMs = TagReader.mp3Duration(frameData, 0, fileSize - id3Total);
   }
 
@@ -381,8 +380,8 @@ export class TagReader {
 
   // ---------- FLAC ----------
 
-  private static readFlac(file: fs.File, fileSize: number, meta: AudioMeta): void {
-    const data = TagReader.readAt(file, 0, Math.min(fileSize, 1024 * 1024), fileSize);
+  private static async readFlac(file: fs.File, fileSize: number, meta: AudioMeta): Promise<void> {
+    const data = await TagReader.readAt(file, 0, Math.min(fileSize, 1024 * 1024), fileSize);
     if (data.length < 8 || data[0] !== 0x66 || data[1] !== 0x4C || data[2] !== 0x61 || data[3] !== 0x43) {
       return;
     }
@@ -480,8 +479,8 @@ export class TagReader {
 
   // ---------- WAV ----------
 
-  private static readWav(file: fs.File, fileSize: number, meta: AudioMeta): void {
-    const data = TagReader.readAt(file, 0, Math.min(fileSize, 1024 * 1024), fileSize);
+  private static async readWav(file: fs.File, fileSize: number, meta: AudioMeta): Promise<void> {
+    const data = await TagReader.readAt(file, 0, Math.min(fileSize, 1024 * 1024), fileSize);
     if (data.length < 12) {
       return;
     }
@@ -512,8 +511,8 @@ export class TagReader {
 
   // ---------- OGG / Opus ----------
 
-  private static readOgg(file: fs.File, fileSize: number, meta: AudioMeta): void {
-    const head = TagReader.readAt(file, 0, Math.min(fileSize, 512 * 1024), fileSize);
+  private static async readOgg(file: fs.File, fileSize: number, meta: AudioMeta): Promise<void> {
+    const head = await TagReader.readAt(file, 0, Math.min(fileSize, 512 * 1024), fileSize);
     if (head.length < 28 || head[0] !== 0x4F || head[1] !== 0x67 || head[2] !== 0x67 || head[3] !== 0x53) {
       return;
     }
@@ -546,7 +545,7 @@ export class TagReader {
         }
       }
     }
-    const tail = TagReader.readAt(file, Math.max(0, fileSize - 65536), 65536, fileSize);
+    const tail = await TagReader.readAt(file, Math.max(0, fileSize - 65536), 65536, fileSize);
     for (let i = tail.length - 27; i >= 0; i--) {
       if (tail[i] === 0x4F && tail[i + 1] === 0x67 && tail[i + 2] === 0x67 && tail[i + 3] === 0x53 && tail[i + 4] === 0x00) {
         const granule = tail[i + 6] | (tail[i + 7] << 8) | (tail[i + 8] << 16) | (tail[i + 9] << 24);
@@ -561,12 +560,12 @@ export class TagReader {
 
   // ---------- MP4 / M4A ----------
 
-  private static readMp4(file: fs.File, fileSize: number, meta: AudioMeta): void {
+  private static async readMp4(file: fs.File, fileSize: number, meta: AudioMeta): Promise<void> {
     let pos = 0;
     let guard = 0;
     while (pos + 8 <= fileSize && guard < 64) {
       guard += 1;
-      const header = TagReader.readAt(file, pos, 16, fileSize);
+      const header = await TagReader.readAt(file, pos, 16, fileSize);
       if (header.length < 8) {
         return;
       }
@@ -582,7 +581,7 @@ export class TagReader {
         return;
       }
       if (type === 'moov') {
-        const moov = TagReader.readAt(file, pos, Math.min(size, 8 * 1024 * 1024), fileSize);
+        const moov = await TagReader.readAt(file, pos, Math.min(size, 8 * 1024 * 1024), fileSize);
         TagReader.mp4Walk(moov, 0, moov.length, meta);
         return;
       }
